@@ -75,6 +75,7 @@
   .charge{opacity:.55;pointer-events:none}
   /* Texte plus gros sur téléphone */
   @media (pointer:coarse){
+    main,.boutons .g{max-width:none}
     body{font-size:19px}
     h1{font-size:26px}
     .qui{font-size:15px}
@@ -376,7 +377,7 @@ function ajusterTaille(){
   try {
     if (!matchMedia('(pointer:coarse)').matches) { document.body.style.zoom = ''; return; }
     const w = window.innerWidth;
-    document.body.style.zoom = w >= 700 ? (w / 650).toFixed(2) : '1.25';
+    document.body.style.zoom = w >= 700 ? (w / 460).toFixed(2) : '1.4';
   } catch(e) {}
 }
 ajusterTaille();
