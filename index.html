@@ -73,9 +73,6 @@
   .ecran .choix{display:grid;gap:8px;margin-top:12px}
   .ecran .choix button{padding:14px;font-size:17px;border-radius:12px;border:1px solid var(--line);background:#fff;color:var(--ink)}
   .charge{opacity:.55;pointer-events:none}
-  /* Téléphones et tablettes : tout en plus grand */
-  @media (pointer:coarse){ body{zoom:1.3} }
-  @media (pointer:coarse) and (min-width:800px){ body{zoom:1.85} }
 </style>
 </head>
 <body>
@@ -355,6 +352,17 @@ async function effacer(id){
 async function finSieste(id){
   try { await appel('modifier', S.code, id, maintenant()); charger(true); } catch(e){ alert(msgErreur(e)); }
 }
+
+/* Taille : sur téléphone, la page s'agrandit pour remplir la largeur de l'écran sans déborder */
+function ajusterTaille(){
+  try {
+    if (!matchMedia('(pointer:coarse)').matches) { document.body.style.zoom = ''; return; }
+    const w = window.innerWidth;
+    document.body.style.zoom = w >= 700 ? (w / 650).toFixed(2) : '1.25';
+  } catch(e) {}
+}
+ajusterTaille();
+addEventListener('resize', ajusterTaille);
 
 demarrer();
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js');}
