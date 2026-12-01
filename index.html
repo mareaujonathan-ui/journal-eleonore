@@ -73,6 +73,9 @@
   .ecran .choix{display:grid;gap:8px;margin-top:12px}
   .ecran .choix button{padding:14px;font-size:17px;border-radius:12px;border:1px solid var(--line);background:#fff;color:var(--ink)}
   .charge{opacity:.55;pointer-events:none}
+  /* Téléphones et tablettes : tout en plus grand */
+  @media (pointer:coarse){ body{zoom:1.15} }
+  @media (pointer:coarse) and (min-width:800px){ body{zoom:1.6} }
 </style>
 </head>
 <body>
