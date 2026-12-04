@@ -142,7 +142,7 @@ const F = {
 };
 const BOUTONS_MAM = ['arrivee','repas','sieste','change','humeur','activite','temperature','soin','observation','ramener','depart'];
 
-let S = {code:null, nom:null, role:null, cfg:null, date:aujourdhui(), entrees:[], minuteur:null, derniere:null};
+let S = {code:null, nom:null, role:null, cfg:null, date:aujourdhui(), entrees:[], minuteur:null, derniere:null, nettoyes:new Set()};
 
 function p2(n){return String(n).padStart(2,'0')}
 function aujourdhui(){const d=new Date();return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())}
@@ -250,7 +250,10 @@ async function charger(discret){
   try {
     const es = await appel('journee', S.code, date);
     if(date!==S.date) return;
-    S.entrees = es; S.derniere = maintenant();
+    const {garde, doublons} = sansDoublons(es);
+    S.entrees = garde; S.derniere = maintenant();
+    /* Côté MAM, les doublons repérés sont effacés tout seuls */
+    if(S.role==='mam') doublons.forEach(x => { if(!S.nettoyes.has(x.id)){ S.nettoyes.add(x.id); appel('supprimer', S.code, x.id).catch(() => S.nettoyes.delete(x.id)); } });
     afficher();
   } catch(e){
     const m = msgErreur(e);
@@ -332,9 +335,40 @@ function ouvrir(type){
     const e = type==='arrivee' ? ex[0] : ex[ex.length-1];
     if(e) return formulaire(type, {heure: e.heure, remplace: e.id});
   }
+  /* Une sieste déjà en cours : le bouton sert à noter le réveil, pas à en ajouter une deuxième */
+  if(type==='sieste'){
+    const enCours = S.entrees.find(e => e.type==='sieste' && !e.valeur);
+    if(enCours) return formulaire('sieste', {heure: enCours.heure, valeur: maintenant(), remplace: enCours.id});
+  }
   formulaire(type);
 }
+/* Repère ce qui a été noté deux fois : on n'en garde qu'un exemplaire */
+function sansDoublons(es){
+  const garde = [], doublons = [], vus = new Set();
+  const cle = e => [e.type, e.heure, e.valeur, e.detail].join('|');
+  for(const e of es){
+    if(e.type==='arrivee' && garde.some(x => x.type==='arrivee')){ doublons.push(e); continue; }
+    if(e.type==='depart'){ const k = garde.findIndex(x => x.type==='depart'); if(k>=0) doublons.push(...garde.splice(k,1)); }
+    if(e.type==='sieste'){
+      const k = garde.findIndex(x => x.type==='sieste' && x.heure===e.heure);
+      if(k>=0){
+        const x = garde[k];
+        if(!e.valeur || x.valeur===e.valeur){ doublons.push(e); continue; }
+        if(!x.valeur) doublons.push(...garde.splice(k,1));
+      }
+    }
+    if(vus.has(cle(e))){ doublons.push(e); continue; }
+    vus.add(cle(e)); garde.push(e);
+  }
+  return {garde, doublons};
+}
+/* Effacement de l'ancienne ligne lors d'une modification : on réessaie une fois si ça échoue */
+async function supprimerSur(id){
+  try { await appel('supprimer', S.code, id); }
+  catch(e){ await appel('supprimer', S.code, id); }
+}
 function formulaire(type, init){
+  if(document.querySelector('.fond')) return; /* évite d'ouvrir deux fois la même fenêtre (double appui) */
   const champs = F[type];
   const fond = document.createElement('div'); fond.className='fond';
   fond.innerHTML = `<div class="fenetre"><h3>${T[type].ico} ${init && init.remplace ? 'Modifier : ' + T[type].lbl.toLowerCase() : T[type].lbl}</h3>
@@ -370,7 +404,7 @@ function formulaire(type, init){
     if(type==='sieste' && e.valeur && minutes(e.valeur)<=minutes(e.heure)){ fond.querySelector('#ferr').textContent='La fin doit être après le début.'; return; }
     if(!e.heure && type!=='ramener') e.heure = maintenant();
     const ok = fond.querySelector('#ok'); ok.classList.add('charge'); ok.textContent='Envoi…';
-    try { await appel('ajouter', S.code, e); if(init && init.remplace) await appel('supprimer', S.code, init.remplace); fond.remove(); charger(true); }
+    try { await appel('ajouter', S.code, e); if(init && init.remplace) await supprimerSur(init.remplace); fond.remove(); charger(true); }
     catch(err){
       /* Le serveur a parfois enregistré la ligne même si la réponse est arrivée trop tard : on vérifie avant de faire réessayer */
       let dejaLa = false;
