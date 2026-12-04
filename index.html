@@ -173,6 +173,14 @@ function msgErreur(e){const m=String(e&&e.message||e);return m.replace(/^Excepti
 /* ---------- connexion ---------- */
 async function demarrer(){
   const s = memo('mam_session');
+  /* Ouverture rapide : on affiche tout de suite avec les réglages gardés sur le téléphone, et on vérifie le code en arrière-plan */
+  if (s && s.code && s.nom && s.cfg){
+    lancer(s.code, s.nom, s.cfg);
+    appel('connexion', s.code)
+      .then(cfg => { S.cfg = cfg; S.role = cfg.role; memo('mam_session', {code: s.code, nom: s.nom, cfg}); })
+      .catch(e => { if(/Code incorrect/.test(msgErreur(e))) deconnexion(); });
+    return;
+  }
   if (s && s.code && s.nom){
     try { const cfg = await appel('connexion', s.code); return lancer(s.code, s.nom, cfg); } catch(e) {}
   }
@@ -206,14 +214,14 @@ function ecranNom(code, cfg){
 }
 function lancer(code, nom, cfg){
   S.code=code; S.nom=nom; S.cfg=cfg; S.role=cfg.role;
-  memo('mam_session', {code, nom});
+  memo('mam_session', {code, nom, cfg});
   S.date = aujourdhui();
   dessinerCadre();
   charger();
   clearInterval(S.minuteur);
   S.minuteur = setInterval(() => { if(S.date===aujourdhui() && !document.querySelector('.fond')) charger(true); }, 30000);
 }
-function deconnexion(){ memo('mam_session', null); clearInterval(S.minuteur); ecranCode(); }
+function deconnexion(){ memo('mam_session', null); memo('mam_dernier', null); clearInterval(S.minuteur); ecranCode(); }
 
 /* ---------- écran principal ---------- */
 function dessinerCadre(){
@@ -245,13 +253,19 @@ async function charger(discret){
   const j = document.getElementById('jour');
   j.innerHTML = esc(jolieDate(S.date)) + `<small>${S.date===aujourdhui()?"Aujourd'hui":''}</small>`;
   document.getElementById('suiv').style.visibility = S.date>=aujourdhui() ? 'hidden' : 'visible';
-  if(!discret) document.getElementById('contenu').classList.add('charge');
   const date = S.date;
+  if(!discret){
+    /* On montre d'abord la dernière version gardée sur le téléphone, puis on la remplace dès que le serveur répond */
+    const c = memo('mam_dernier');
+    if(c && c.date===date && Array.isArray(c.es)){ S.entrees = sansDoublons(c.es).garde; S.derniere = c.h; afficher(); }
+    else document.getElementById('contenu').classList.add('charge');
+  }
   try {
     const es = await appel('journee', S.code, date);
     if(date!==S.date) return;
     const {garde, doublons} = sansDoublons(es);
     S.entrees = garde; S.derniere = maintenant();
+    memo('mam_dernier', {date, es, h: S.derniere});
     /* Côté MAM, les doublons repérés sont effacés tout seuls */
     if(S.role==='mam') doublons.forEach(x => { if(!S.nettoyes.has(x.id)){ S.nettoyes.add(x.id); appel('supprimer', S.code, x.id).catch(() => S.nettoyes.delete(x.id)); } });
     afficher();
