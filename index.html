@@ -61,6 +61,9 @@
   .chips{display:flex;flex-wrap:wrap;gap:6px}
   .chips button{border:1px solid #d9d2e6;background:#fff;border-radius:20px;padding:8px 12px;font-size:15px;color:var(--ink)}
   .chips button.on{background:var(--violet);border-color:var(--violet);color:#fff}
+  .qte{display:flex;gap:8px;align-items:center;margin-top:6px}
+  .qte span{flex:1;font-weight:600}
+  .qte input{flex:1}
   .coche{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:16px}
   .coche input{width:22px;height:22px}
   .actions{display:flex;gap:8px;margin-top:16px}
@@ -76,6 +79,7 @@
   /* Texte plus gros sur téléphone */
   @media (pointer:coarse){
     main,.boutons .g{max-width:none}
+    main{padding-bottom:300px}
     body{font-size:19px}
     h1{font-size:26px}
     .qui{font-size:15px}
@@ -120,8 +124,8 @@ const H = {k:'heure', t:'time', l:'Heure'};
 const F = {
   arrivee:     [H],
   depart:      [H],
-  repas:       [H, {k:'valeur', t:'multi', l:'Quoi ? (plusieurs choix possibles)', opts:['Biberon de lait','Purée','Compote','Yaourt','Laitage','Goûter','Eau'], libre:true, req:true},
-                   {k:'detail', t:'text', l:'Quantité', ph:'ex : 180 ml, la moitié, tout'}],
+  repas:       [H, {k:'valeur', t:'multi', l:'Quoi ? (plusieurs choix possibles, avec la quantité de chacun)', opts:['Biberon de lait','Purée','Compote','Yaourt','Laitage','Goûter','Eau'], libre:true, req:true, qte:true},
+                   {k:'detail', t:'text', l:'Remarque', ph:'ex : a tout mangé, a laissé la compote'}],
   sieste:      [{k:'heure', t:'time', l:'Début'}, {k:'valeur', t:'time', l:'Fin (laisser vide si elle dort encore)', vide:true}],
   change:      [H, {k:'valeur', t:'chips', l:'Type', opts:['Urine','Selles','Urine + selles','Selles liquides'], req:true},
                    {k:'detail', t:'text', l:'Remarque', ph:'ex : rougeurs, crème mise'}],
@@ -228,6 +232,14 @@ function dessinerCadre(){
   document.getElementById('suiv').onclick = () => { S.date=decale(S.date,1); charger(); };
   const a = document.getElementById('actu'); if(a) a.onclick = () => charger();
   document.querySelectorAll('.boutons [data-t]').forEach(b => b.onclick = () => formulaire(b.dataset.t));
+  ajusterBas();
+}
+/* Laisse toujours assez de place en bas pour que la barre de boutons ne cache pas la fin du fil */
+function ajusterBas(){
+  try {
+    const b = document.querySelector('.boutons'), m = document.getElementById('contenu');
+    if (b && m) m.style.paddingBottom = (b.offsetHeight + 30) + 'px';
+  } catch(e) {}
 }
 async function charger(discret){
   const j = document.getElementById('jour');
@@ -249,7 +261,7 @@ async function charger(discret){
 function afficher(){
   const es = S.entrees, g = t => es.filter(e=>e.type===t);
   const arr = g('arrivee')[0], dep = g('depart').slice(-1)[0];
-  const ml = g('repas').reduce((s,e)=>{const m=String(e.detail+' '+e.valeur).match(/(\d+)\s*ml/i);return s+(m?+m[1]:0)},0);
+  const ml = g('repas').reduce((s,e)=>{return s+[...String(e.detail+' '+e.valeur).matchAll(/(\d+)\s*ml/gi)].reduce((t,m)=>t+(+m[1]),0)},0);
   const sommeil = g('sieste').reduce((s,e)=>{const a=minutes(e.heure),b=minutes(e.valeur);return s+(a!=null&&b!=null&&b>a?b-a:0)},0);
   const enSieste = g('sieste').some(e=>!e.valeur);
   const temps = g('temperature').map(e=>temp(e.valeur)).filter(x=>x!=null);
@@ -281,6 +293,7 @@ function afficher(){
                   : `<div class="vide">Rien de noté pour ce jour${S.date===aujourdhui()?' pour le moment':''}.</div>`;
   h += `<div class="maj">Mis à jour à ${esc(S.derniere)}${S.date===aujourdhui()?' · actualisation automatique toutes les 30 s':''}</div>`;
   document.getElementById('contenu').innerHTML = h;
+  ajusterBas();
 
   document.querySelectorAll('.fil .x').forEach(b => b.onclick = () => effacer(b.dataset.id));
   document.querySelectorAll('.fil .mini').forEach(b => b.onclick = () => finSieste(b.dataset.id));
@@ -327,6 +340,7 @@ function formulaire(type, init){
     ch.querySelectorAll('button').forEach(b => b.onclick = () => {
       if(!multi) ch.querySelectorAll('button').forEach(x=>x!==b&&x.classList.remove('on'));
       b.classList.toggle('on');
+      majQtes(ch);
     });
   });
   fond.querySelector('#ok').onclick = async () => {
@@ -335,7 +349,8 @@ function formulaire(type, init){
       const c = champs[i], el = fond.querySelector(`[data-i="${i}"]`);
       let v = '';
       if(c.t==='chips'||c.t==='multi'){
-        const pris=[...el.querySelectorAll('button.on')].map(b=>b.textContent);
+        const box=fond.querySelector(`[data-qtes="${i}"]`), qs=box?[...box.querySelectorAll('input')]:[];
+        const pris=[...el.querySelectorAll('button.on')].map((b,k)=>{const q=qs[k]&&qs[k].value.trim();return q?b.textContent+' ('+q+')':b.textContent});
         const libre=fond.querySelector(`[data-libre="${i}"]`); if(libre&&libre.value.trim()) pris.push(libre.value.trim());
         v = pris.join(', ');
       } else if(c.t==='check'){ v = el.checked ? c.val : ''; }
@@ -360,9 +375,16 @@ function champ(c,i,init){
     case 'check': return `<label class="coche"><input type="checkbox" data-i="${i}"> ${esc(c.l)}</label>`;
     case 'chips': case 'multi':
       return lab + `<div class="chips" data-i="${i}" data-multi="${c.t==='multi'?1:0}">${c.opts.map(o=>`<button type="button">${esc(o)}</button>`).join('')}</div>`
-        + (c.libre ? `<input type="text" data-libre="${i}" placeholder="Autre…" style="margin-top:8px">` : '');
+        + (c.qte ? `<div data-qtes="${i}"></div>` : '')
+        + (c.libre ? `<input type="text" data-libre="${i}" placeholder="Autre… (ex : fromage, 2 cuillères)" style="margin-top:8px">` : '');
     default: return lab + `<input type="text" data-i="${i}"${ph}>`;
   }
+}
+/* Une case « quantité » apparaît pour chaque aliment coché */
+function majQtes(ch){
+  const box = document.querySelector(`.fond [data-qtes="${ch.dataset.i}"]`); if(!box) return;
+  const anciens = {}; box.querySelectorAll('input').forEach(x => anciens[x.dataset.nom] = x.value);
+  box.innerHTML = [...ch.querySelectorAll('button.on')].map(b => `<div class="qte"><span>${esc(b.textContent)}</span><input type="text" data-nom="${esc(b.textContent)}" value="${esc(anciens[b.textContent]||'')}" placeholder="quantité (ex : 180 ml)"></div>`).join('');
 }
 async function effacer(id){
   if(!confirm('Supprimer cette ligne ?')) return;
@@ -380,6 +402,7 @@ function ajusterTaille(){
     const w = window.innerWidth;
     document.body.style.zoom = w >= 700 ? (w / 460).toFixed(2) : '1.4';
   } catch(e) {}
+  ajusterBas();
 }
 ajusterTaille();
 addEventListener('resize', ajusterTaille);
