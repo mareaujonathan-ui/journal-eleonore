@@ -120,7 +120,7 @@ const H = {k:'heure', t:'time', l:'Heure'};
 const F = {
   arrivee:     [H],
   depart:      [H],
-  repas:       [H, {k:'valeur', t:'chips', l:'Quoi ?', opts:['Biberon de lait','Purée','Compote','Yaourt','Laitage','Goûter','Eau'], libre:true, req:true},
+  repas:       [H, {k:'valeur', t:'multi', l:'Quoi ? (plusieurs choix possibles)', opts:['Biberon de lait','Purée','Compote','Yaourt','Laitage','Goûter','Eau'], libre:true, req:true},
                    {k:'detail', t:'text', l:'Quantité', ph:'ex : 180 ml, la moitié, tout'}],
   sieste:      [{k:'heure', t:'time', l:'Début'}, {k:'valeur', t:'time', l:'Fin (laisser vide si elle dort encore)', vide:true}],
   change:      [H, {k:'valeur', t:'chips', l:'Type', opts:['Urine','Selles','Urine + selles','Selles liquides'], req:true},
@@ -294,7 +294,7 @@ function texteLigne(e){
     case 'depart':  return `<b>Départ de la MAM</b>`;
     case 'sieste': {
       const a=minutes(e.heure), b=minutes(e.valeur);
-      return e.valeur ? `<b>Sieste</b> ${esc(e.heure)} → ${esc(e.valeur)} <span class="par">(${duree(b-a)})</span>`
+      return e.valeur ? `<b>Sieste</b> ${esc(e.heure)} → ${esc(e.valeur)} <span class="par">(${duree(b-a)})</span>` + (S.role==='mam'?`<br><button class="mini" data-id="${esc(e.id)}">Modifier les heures</button>`:'')
                       : `<b>Sieste en cours</b> depuis ${esc(e.heure)}` + (S.role==='mam'?`<br><button class="mini" data-id="${esc(e.id)}">Elle est réveillée</button>`:'');
     }
     case 'temperature': { const t=temp(e.valeur); return `<b style="color:${t>=38?'var(--alerte)':'inherit'}">${esc(String(e.valeur).replace('.',','))} °C</b>${d}`; }
@@ -312,11 +312,11 @@ function ligne(e){
 }
 
 /* ---------- formulaires ---------- */
-function formulaire(type){
+function formulaire(type, init){
   const champs = F[type];
   const fond = document.createElement('div'); fond.className='fond';
-  fond.innerHTML = `<div class="fenetre"><h3>${T[type].ico} ${T[type].lbl}</h3>
-    ${champs.map((c,i)=>champ(c,i)).join('')}
+  fond.innerHTML = `<div class="fenetre"><h3>${T[type].ico} ${init && init.remplace ? 'Modifier : ' + T[type].lbl.toLowerCase() : T[type].lbl}</h3>
+    ${champs.map((c,i)=>champ(c,i,init)).join('')}
     <div class="erreur" id="ferr"></div>
     <div class="actions"><button class="btn2" id="annul">Annuler</button><button class="btn" id="ok">Enregistrer</button></div></div>`;
   document.body.appendChild(fond);
@@ -346,15 +346,15 @@ function formulaire(type){
     if(type==='sieste' && e.valeur && minutes(e.valeur)<=minutes(e.heure)){ fond.querySelector('#ferr').textContent='La fin doit être après le début.'; return; }
     if(!e.heure && type!=='ramener') e.heure = maintenant();
     const ok = fond.querySelector('#ok'); ok.classList.add('charge'); ok.textContent='Envoi…';
-    try { await appel('ajouter', S.code, e); fond.remove(); charger(true); }
+    try { await appel('ajouter', S.code, e); if(init && init.remplace) await appel('supprimer', S.code, init.remplace); fond.remove(); charger(true); }
     catch(err){ ok.classList.remove('charge'); ok.textContent='Enregistrer'; fond.querySelector('#ferr').textContent = msgErreur(err); }
   };
 }
-function champ(c,i){
+function champ(c,i,init){
   const lab = `<label class="l">${esc(c.l||'')}</label>`;
   const ph = c.ph ? ` placeholder="${esc(c.ph)}"` : '';
   switch(c.t){
-    case 'time': return lab + `<input type="time" data-i="${i}" value="${c.vide?'':maintenant()}">`;
+    case 'time': { const v = init && init[c.k] != null ? init[c.k] : (c.vide ? '' : maintenant()); return lab + `<input type="time" data-i="${i}" value="${esc(v)}">`; }
     case 'number': return lab + `<input type="number" inputmode="decimal" step="0.1" min="34" max="43" data-i="${i}"${ph}>`;
     case 'textarea': return lab + `<textarea data-i="${i}"${ph}></textarea>`;
     case 'check': return `<label class="coche"><input type="checkbox" data-i="${i}"> ${esc(c.l)}</label>`;
@@ -368,8 +368,9 @@ async function effacer(id){
   if(!confirm('Supprimer cette ligne ?')) return;
   try { await appel('supprimer', S.code, id); charger(true); } catch(e){ alert(msgErreur(e)); }
 }
-async function finSieste(id){
-  try { await appel('modifier', S.code, id, maintenant()); charger(true); } catch(e){ alert(msgErreur(e)); }
+function finSieste(id){
+  const e = S.entrees.find(x => x.id === id); if(!e) return;
+  formulaire('sieste', {heure: e.heure, valeur: e.valeur || maintenant(), remplace: id});
 }
 
 /* Taille : sur téléphone, la page s'agrandit pour remplir la largeur de l'écran sans déborder */
