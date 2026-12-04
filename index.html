@@ -231,7 +231,7 @@ function dessinerCadre(){
   document.getElementById('prec').onclick = () => { S.date=decale(S.date,-1); charger(); };
   document.getElementById('suiv').onclick = () => { S.date=decale(S.date,1); charger(); };
   const a = document.getElementById('actu'); if(a) a.onclick = () => charger();
-  document.querySelectorAll('.boutons [data-t]').forEach(b => b.onclick = () => formulaire(b.dataset.t));
+  document.querySelectorAll('.boutons [data-t]').forEach(b => b.onclick = () => ouvrir(b.dataset.t));
   ajusterBas();
 }
 /* Laisse toujours assez de place en bas pour que la barre de boutons ne cache pas la fin du fil */
@@ -325,6 +325,15 @@ function ligne(e){
 }
 
 /* ---------- formulaires ---------- */
+/* Une seule arrivée et un seul départ par jour : s'il y en a déjà un, on modifie son heure au lieu d'ajouter une ligne */
+function ouvrir(type){
+  if(type==='arrivee' || type==='depart'){
+    const ex = S.entrees.filter(e => e.type===type);
+    const e = type==='arrivee' ? ex[0] : ex[ex.length-1];
+    if(e) return formulaire(type, {heure: e.heure, remplace: e.id});
+  }
+  formulaire(type);
+}
 function formulaire(type, init){
   const champs = F[type];
   const fond = document.createElement('div'); fond.className='fond';
@@ -362,7 +371,20 @@ function formulaire(type, init){
     if(!e.heure && type!=='ramener') e.heure = maintenant();
     const ok = fond.querySelector('#ok'); ok.classList.add('charge'); ok.textContent='Envoi…';
     try { await appel('ajouter', S.code, e); if(init && init.remplace) await appel('supprimer', S.code, init.remplace); fond.remove(); charger(true); }
-    catch(err){ ok.classList.remove('charge'); ok.textContent='Enregistrer'; fond.querySelector('#ferr').textContent = msgErreur(err); }
+    catch(err){
+      /* Le serveur a parfois enregistré la ligne même si la réponse est arrivée trop tard : on vérifie avant de faire réessayer */
+      let dejaLa = false;
+      try {
+        const avant = new Set(S.entrees.map(x => x.id));
+        const es = await appel('journee', S.code, e.date);
+        dejaLa = es.some(x => !avant.has(x.id) && x.type===e.type && String(x.heure)===e.heure && String(x.valeur)===e.valeur && x.auteur===e.auteur);
+      } catch(_) {}
+      if(dejaLa){
+        if(init && init.remplace){ try { await appel('supprimer', S.code, init.remplace); } catch(_) {} }
+        fond.remove(); charger(true); return;
+      }
+      ok.classList.remove('charge'); ok.textContent='Enregistrer'; fond.querySelector('#ferr').textContent = msgErreur(err);
+    }
   };
 }
 function champ(c,i,init){
